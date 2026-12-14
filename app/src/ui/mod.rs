@@ -473,7 +473,7 @@ impl App {
         let tabs = me.is_some();
         // stipjes: er wordt gekeken naar vrije plaatsen / er loopt een reservatie terwijl je het andere tabblad bekijkt
         let dots = [engine::running() && self.watch_tab, crate::watch::running()];
-        let seg_w = if tabs { btn_w("Reserveren") + btn_w("Vrije plaatsen") + 10.0 + dots.iter().filter(|d| **d).count() as f32 * 12.0 } else { 0.0 };
+        let seg_w = if tabs { btn_w("Reserveren") + btn_w("Vrije plaatsen") + 135.0 + dots.iter().filter(|d| **d).count() as f32 * 12.0 } else { 0.0 };
         let (gap, gap_r) = (12.0, 4.0);
         // vaste delen
         let left = 26.0 + if tabs { gap + 8.0 + seg_w } else { 0.0 };
@@ -500,10 +500,11 @@ impl App {
             if tabs {
                 ui.add_space(8.0);
                 if let Some(i) = segmented(ui, &["Reserveren", "Vrije plaatsen"], self.watch_tab as usize, &dots) { self.watch_tab = i == 1; }
+                if let Some(user) = &me { crate::guard::control(ui, &user.id); }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = gap_r;
-                if icon_button(ui, Icon::GitHub, "Broncode en nieuwe versies op GitHub").clicked() { win::open_url("https://github.com/Maxikozie/blokmap-snipe"); }
+                if icon_button(ui, Icon::GitHub, "Broncode en nieuwe versies op GitHub").clicked() { win::open_url("https://github.com/isaacvandevelde/blokmap-snipe"); }
                 let dark = ctx.theme() == Theme::Dark;
                 if icon_button(ui, if dark { Icon::Sun } else { Icon::Moon }, if dark { "Licht thema" } else { "Donker thema" }).clicked() {
                     let next = if dark { Theme::Light } else { Theme::Dark };

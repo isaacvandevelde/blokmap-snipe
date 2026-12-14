@@ -1,0 +1,18 @@
+name: Check single-slot release
+on:
+  push:
+    paths:
+      - 'app/**'
+      - '.github/workflows/check-guard.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo test --locked guard::tests
+        working-directory: app

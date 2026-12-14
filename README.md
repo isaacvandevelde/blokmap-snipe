@@ -1,3 +1,18 @@
+## Incheckwacht (experimental Windows fork)
+
+Build from source as described below, then select **Incheckwacht** in the top bar. The upstream v2.5 executable does not have this option. Leave the app running with the PC awake, online and signed in. Hover over the checkbox for status.
+
+- Scope is your saved Boekentoren plan and last **Meteen reserveren** selection (location 70). This includes matching reservations made manually. The option is off by default and stays enabled for the account until unchecked.
+- For an 08:00 start with check-in until 08:30, the earliest cancellation attempt is 08:28. Only the current opening time is eligible, including when it lasts two hours. A 20-minute window instead gives 08:18. The app reads the zone settings and never guesses a missing deadline.
+- One **Present** record anywhere on your account stops all releases for that Brussels date, even after a restart. A gap may still require you to check in again. See [Blokmap check-ins](https://github.com/Blokmap/docs/blob/main/docs/user/students/checking-in.md) and [cancellations](https://github.com/Blokmap/docs/blob/main/docs/user/students/managing-reservations.md).
+- Only an unambiguous **Created** record with the same individual reservation ID on two reads is eligible. A local marker prevents repeated attempts and automatic rebooking of the same slot. A failure or timeout also suppresses retries for that slot. Check the website manually if a release is unconfirmed.
+
+**Live compatibility is unverified.** This implementation assumes a single-record `DELETE /api/reservations/{reservationId}` without a body. There is no batch fallback. Verify that contract before enabling. Network outages, a concurrent check-in, server policy or a sleeping PC can still result in a missed check-in or an unwanted cancellation. Release seats as soon as you know you won't attend.
+
+Run `cargo test --locked guard::tests` from `app` on Windows. The tests use synthetic records only.
+
+## Upstream documentation
+
 <p align="center"><img src="docs/banner.svg" alt="blokmap-snipe: a stick figure sniper aiming at a study desk" width="100%"></p>
 
 A small Windows app that books your [Blokmap](https://blokmap.com) study seat for you the moment booking opens, even while you're asleep. It can also watch blocks that are full and tell you when a seat frees up. The interface is in Dutch.

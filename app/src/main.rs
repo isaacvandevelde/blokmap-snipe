@@ -4,6 +4,7 @@
 mod api;
 mod backend;
 mod engine;
+mod guard;
 mod ipc;
 mod login;
 mod ui;

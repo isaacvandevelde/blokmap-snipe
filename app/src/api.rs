@@ -77,6 +77,7 @@ pub fn http(r: Req) -> Res<Resp> {
         }};
     }
     let res = match r.method {
+        "DELETE" => prep!(agent().delete(&r.url)).call(),
         "POST" => {
             let b = prep!(agent().post(&r.url));
             match &r.body { Some(s) => b.send(s.as_str()), None => b.send_empty() }

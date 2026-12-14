@@ -11,9 +11,9 @@ use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-const REPO: &str = "Maxikozie/blokmap-snipe";
+const REPO: &str = "isaacvandevelde/blokmap-snipe";
 /// De releasepagina die de app opent. Altijd deze vaste link, nooit een link uit het antwoord.
-pub const RELEASES_URL: &str = "https://github.com/Maxikozie/blokmap-snipe/releases/latest";
+pub const RELEASES_URL: &str = "https://github.com/isaacvandevelde/blokmap-snipe/releases/latest";
 const ASSET: &str = "Blokmap.Reserveren.exe";
 const SUMS: &str = "SHA256SUMS.txt";
 

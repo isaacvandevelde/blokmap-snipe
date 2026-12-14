@@ -622,6 +622,10 @@ impl Watcher {
     fn act(&mut self) -> Result<(), Transient> {
         let now = now_ms();
         for sl in self.slots.iter_mut() {
+            if self.cfg.auto_book && Self::active(sl.status) && crate::guard::released(&sl.day, sl.id) {
+                sl.status = "ended";
+                sl.detail = "Incheckwacht: niet opnieuw boeken.".into();
+            }
             if Self::active(sl.status) && sl.ends_at > 0 && sl.ends_at <= now { sl.status = "ended"; sl.detail.clear(); }
         }
         for sl in self.slots.iter_mut() {
@@ -713,6 +717,9 @@ impl Watcher {
             for id in ids { self.fail(*id, "Je bent niet (meer) ingelogd. Log opnieuw in."); }
             return Ok(());
         };
+        if ids.iter().any(|&id| crate::guard::released(day, id)) {
+            return Ok(());
+        }
         self.me_id = Some(me.clone());
         let zones: Vec<i64> = if zones_ok && !self.no_zones { api::zone_prefs(&self.cfg.zone_ids, self.zones.as_deref(), day) } else { vec![] };
         let names: Vec<String> = ids.iter().filter_map(|id| self.idx(*id)).map(|i| self.name(&self.slots[i])).collect();

@@ -50,12 +50,12 @@ pub fn released(day: &str, id: i64) -> bool {
     api::me().is_some_and(|m| key(&m.id, day, &id.to_string()).exists())
 }
 
-fn selected(day: &str) -> HashSet<i64> {
+fn selected(owner: &str, day: &str) -> HashSet<i64> {
     let mut ids = HashSet::new();
     let mut include = |days: Vec<engine::CfgDay>| {
         for d in days.into_iter().filter(|d| d.day == day) { ids.extend(d.slot_ids); }
     };
-    if let Some(c) = engine::load_config().filter(|c| c.loc == LOCATION) { include(c.days()); }
+    if let Some(c) = engine::load_config().filter(|c| c.loc == LOCATION && c.profile_id.as_deref() == Some(owner)) { include(c.days()); }
     if let Some(c) = watch::load_cfg().filter(|c| c.auto_book && c.loc == LOCATION) { include(c.days); }
     ids
 }
@@ -125,13 +125,15 @@ fn check(owner: &str, day: &str, slot: &api::SlotStats, start: i64, end: i64, zo
     let window = grace(&rows, slot.id, zones)?;
     if !due(now, start, end, window) { return Some(()); }
 
-    // Re-read after the zone lookup. Never send a group ID or an opening time ID.
+    // Re-read after refreshing the profile. Never send a group ID or an opening time ID.
     if api::get_me().ok()?.id != owner { return None; }
+    let session = api::load_cookie();
+    if session.is_empty() { return None; }
     let (fresh, server_now) = read(owner, day)?;
     if candidate(&fresh, day, slot.id)? != id || grace(&fresh, slot.id, zones)? != window
         || !due(server_now, start, end, window) || !due(now_ms(), start, end, window)
-        || !selected(day).contains(&slot.id) || key(owner, day, "present").exists()
-        || setting().as_deref() != Some(owner) || api::me()?.id != owner { return None; }
+        || !selected(owner, day).contains(&slot.id) || key(owner, day, "present").exists()
+        || setting().as_deref() != Some(owner) || api::me()?.id != owner || session != api::load_cookie() { return None; }
 
     let marker = key(owner, day, &slot.id.to_string());
     // Persist before sending. A timeout is ambiguous, never retry a destructive request.
@@ -139,9 +141,9 @@ fn check(owner: &str, day: &str, slot: &api::SlotStats, start: i64, end: i64, zo
     report("Annulering niet bevestigd. Controleer Blokmap.");
     let reply = api::http(api::Req {
         method: "DELETE", url: format!("{}/reservations/{id}", api_base()),
-        cookie: Some(&api::load_cookie()), body: None, timeout_ms: 8000, follow: false, bare: false,
+        cookie: Some(&session), body: None, timeout_ms: 8000, follow: false, bare: false,
     }).ok()?;
-    if !reply.ok() { return None; }
+    if !reply.ok() { report(&format!("Annulering mislukt (HTTP {}). Controleer Blokmap.", reply.status)); return None; }
     sleep_ms(1500);
     let (after, _) = read(owner, day)?;
     if after.iter().any(|r| api::r_slot(r) == Some(slot.id) && api::is_active(api::r_state(r))) { return None; }
@@ -157,7 +159,7 @@ fn worker() {
         let day = today_bxl();
         if lock(&CHECKED).as_ref().is_some_and(|(o,d)| o == &owner && d == &day)
             || key(&owner, &day, "present").exists() || engine::running() { continue; }
-        let ids = selected(&day);
+        let ids = selected(&owner, &day);
         if ids.is_empty() { continue; }
         if cache.as_ref().map(|c| &c.0) != Some(&day) {
             let Some(slots) = api::opening_times_stats(LOCATION, &day).ok().and_then(|s| s.slots) else {
@@ -223,5 +225,83 @@ mod tests {
             assert!(candidate(&[row], "d", 5).is_none());
         }
         for bad in ["", "..", "a/b", "one?all", "a,b"] { assert!(!valid_id(bad)); }
+    }
+
+    // Isolate the app's global cache and data directory from the developer's account.
+    #[test]
+    fn loopback_release() {
+        use std::{io::{BufRead, BufReader, Write}, net::TcpListener};
+        if std::env::var("GUARD_FIXTURE").ok().as_deref() != Some("child") {
+            let directory = std::env::temp_dir().join(format!("guard-test-{}-{}", std::process::id(), now_ms()));
+            std::fs::create_dir(&directory).unwrap();
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "guard::tests::loopback_release"])
+                .env("BLOKMAP_DATA", &directory)
+                .env("GUARD_FIXTURE", "child").status().unwrap();
+            assert!(result.success());
+            return;
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::env::set_var("BLOKMAP_API", &base);
+        assert_eq!(api_base(), base);
+        assert_eq!(data_dir(), &PathBuf::from(std::env::var_os("BLOKMAP_DATA").unwrap()));
+        let date = today_bxl();
+        let day = date.clone();
+        let server = std::thread::spawn(move || {
+            let mut rows = vec![
+                json!({"day":day,"openingTimeId":5,"id":"one","state":"Created","zoneId":1}),
+                json!({"day":day,"openingTimeId":6,"id":"two","state":"Created","zoneId":1}),
+            ];
+            let mut deletes = 0;
+            let mut reads = 0;
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut input = BufReader::new(&stream);
+                let mut line = String::new();
+                input.read_line(&mut line).unwrap();
+                let request = line.clone();
+                loop {
+                    line.clear();
+                    if input.read_line(&mut line).unwrap() == 0 || line.trim().is_empty() { break; }
+                }
+                let body = if request.starts_with("GET /auth/me ") {
+                    json!({"id":"tester"})
+                } else if request.starts_with("GET /locations/70/zones ") {
+                    json!([{"id":1,"reservationScanPeriodEnd":[1800,0]}])
+                } else if request.starts_with("GET /profiles/tester/reservations?") {
+                    reads += 1;
+                    if reads == 5 { rows[0]["state"] = json!("Present"); }
+                    json!(rows)
+                } else {
+                    assert!(request.starts_with("DELETE /reservations/one "));
+                    assert_eq!(reads, 2);
+                    deletes += 1;
+                    rows.remove(0);
+                    json!({})
+                }.to_string();
+                let stamp = chrono::Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+                write!(stream, "HTTP/1.1 200 OK\r\nDate: {stamp}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+                if reads == 5 { break; }
+            }
+            deletes
+        });
+        write_atomic(&file(), &json!({"owner":"tester"}).to_string()).unwrap();
+        write_atomic(&Files::config(), &json!({"loc":70,"day":date,"slotIds":[5,6],"profileId":"tester"}).to_string()).unwrap();
+        api::save_cookie("blokmap_access_token=local-fixture");
+        api::get_me().unwrap();
+        let zones = api::get_zones(70).unwrap();
+        let start = now_ms() - 1_710_000;
+        let mut slot = api::SlotStats { id:5, day:date.clone(), ..Default::default() };
+        assert!(check("tester", &date, &slot, start, start + 5_400_000, &zones).is_some());
+        assert!(released(&date, 5));
+        assert!(!released(&date, 6));
+        slot.id = 6;
+        // A check-in between our two reads must win.
+        assert!(check("tester", &date, &slot, start, start + 5_400_000, &zones).is_none());
+        assert!(key("tester", &date, "present").exists());
+        assert!(!key("tester", &add_days(&date, 1), "present").exists());
+        assert!(!released(&date, 6));
+        assert_eq!(server.join().unwrap(), 1);
     }
 }
